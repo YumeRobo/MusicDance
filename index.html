@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PS-PLAYER V6</title>
+    <style>
+        :root {
+            --ps-blue: #003791; --ps-dark: #000; --ps-triangle: #00ac9f;
+            --ps-circle: #cd3d42; --ps-cross: #2e6db4; --ps-square: #bc62a3;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { margin: 0; background: #000; color: white; font-family: sans-serif; height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+
+        /* 背景 */
+        #bg-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; overflow: hidden; }
+        .bg-scroll-wrapper { display: flex; height: 100%; width: fit-content; animation: scroll 40s linear infinite; }
+        .bg-img { height: 100vh; width: auto; flex-shrink: 0; }
+        @keyframes scroll { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+
+        /* ステージ */
+        .viewport { flex: 1; position: relative; overflow: hidden; display: flex; flex-direction: column; z-index: 10; }
+        #v-player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 20; object-fit: contain; background: #000; display: none; }
+        #stage { flex: 1; display: flex; align-items: flex-end; justify-content: space-around; padding-bottom: 20px; z-index: 30; }
+        .dancer { width: 18%; max-width: 90px; height: 120px; background-size: contain; background-repeat: no-repeat; background-position: center; transition: 0.1s; }
+
+        /* 設定バー */
+        .settings-bar { 
+            position: absolute; top: 10px; left: 10px; z-index: 100; 
+            display: flex; flex-wrap: wrap; gap: 4px;
+        }
+        .mini-btn { background: rgba(0,0,0,0.7); border: 1px solid #444; color: white; padding: 5px 8px; border-radius: 4px; font-size: 10px; cursor: pointer; }
+        .active-btn { background: var(--ps-blue); }
+
+        /* サイドバー */
+        #sidebar { 
+            position: absolute; right: 0; top: 0; width: 220px; height: 75%; 
+            background: rgba(0,0,0,0.9); transform: translateX(100%); transition: 0.3s; z-index: 2000; border-left: 1px solid #333;
+        }
+        #sidebar.open { transform: translateX(0); }
+        .side-toggle { position: absolute; left: -40px; top: 10px; width: 40px; height: 40px; background: #222; border: none; color: white; font-size: 18px; border-radius: 5px 0 0 5px; }
+
+        /* 下部操作 */
+        .controls { background: #000; border-top: 1px solid #222; padding: 10px; z-index: 1000; }
+        #progress-wrap { width: 100%; height: 6px; background: #222; margin-bottom: 10px; border-radius: 3px; cursor: pointer; }
+        #progress-bar { width: 0%; height: 100%; background: var(--ps-blue); }
+        .btn-row { display: flex; justify-content: space-around; align-items: center; }
+        .ps-btn { width: 48px; height: 48px; border-radius: 50%; border: 1px solid #444; background: transparent; color: white; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+        .btn-circle { width: 58px; height: 58px; border-color: var(--ps-circle); color: var(--ps-circle); font-size: 24px; border-width: 2px; }
+        
+        #eq-visualizer { position: absolute; bottom: 0; left: 0; width: 100%; height: 40px; display: flex; align-items: flex-end; justify-content: center; gap: 2px; z-index: 25; pointer-events: none; }
+        .bar { width: 3px; background: var(--ps-blue); opacity: 0.5; }
+    </style>
+</head>
+<body onclick="enableAudio()">
+
+<div id="bg-container">
+    <div class="bg-scroll-wrapper" id="bg-wrapper"></div>
+</div>
+
+<div class="viewport">
+    <div class="settings-bar">
+        <button class="mini-btn" style="color:var(--ps-triangle)" onclick="document.getElementById('f-in').click()">+音/画</button>
+        <button class="mini-btn" id="mode-btn" onclick="toggleMode()">全順</button>
+        <select class="mini-btn" id="bg-slot-select" onchange="changeBgSlot(this.value)">
+            <option value="0">BG0</option><option value="1">BG1</option>
+            <option value="2">BG2</option><option value="3">BG3</option>
+            <option value="4">BG4</option><option value="5">BG5</option>
+        </select>
+        <button class="mini-btn" onclick="document.getElementById('custom-bg-in').click()">画登録</button>
+        <button class="mini-btn active-btn" onclick="toggleLayer('bg-container', this)">BG</button>
+        <button class="mini-btn active-btn" onclick="toggleLayer('stage', this)">人</button>
+    </div>
+
+    <video id="v-player" playsinline></video>
+    <div id="eq-visualizer"></div>
+    <div id="stage">
+        <div class="dancer" id="d1"></div>
+        <div class="dancer" id="d2"></div>
+        <div class="dancer" id="d3"></div>
+        <div class="dancer" id="d4"></div>
+        <div class="dancer" id="d5"></div>
+    </div>
+
+    <div id="sidebar">
+        <button class="side-toggle" onclick="document.getElementById('sidebar').classList.toggle('open')">☰</button>
+        <div id="list" style="overflow-y:auto; height:100%; padding:10px;"></div>
+    </div>
+</div>
+
+<div class="controls">
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+        <span style="font-size:9px; color:#555;">VOL</span>
+        <input type="range" id="vol-slider" min="0" max="1" step="0.05" value="0.7" style="flex:1; height:12px;" oninput="changeVolume(this.value)">
+    </div>
+    <div id="progress-wrap" onclick="seekByBar(event)"><div id="progress-bar"></div></div>
+    <div id="title" style="font-size:10px; color:#888; margin-bottom:8px; text-align:center; overflow:hidden;">READY</div>
+    <div class="btn-row">
+        <button class="ps-btn" onclick="seek(-10)">◀◀</button>
+        <button class="ps-btn" style="color:var(--ps-square);" onclick="playIdx(curIdx-1)">前</button>
+        <button class="ps-btn btn-circle" id="play-btn" onclick="togglePlay()">〇</button>
+        <button class="ps-btn" style="color:var(--ps-cross);" onclick="stopTrack()">×</button>
+        <button class="ps-btn" style="color:var(--ps-triangle);" onclick="playIdx(curIdx+1)">次</button>
+        <button class="ps-btn" onclick="seek(10)">▶▶</button>
+    </div>
+</div>
+
+<input type="file" id="f-in" multiple accept="audio/*,video/*" style="display:none" onchange="handleFiles(event)">
+<input type="file" id="custom-bg-in" multiple accept="image/*" style="display:none" onchange="registerBgImages(event)">
+
+<script>
+    // 初期設定
+    let lib = [{ name: "h2.mp3", type: "a", url: "MP3/h2.mp3" }];
+    let curIdx = 0;
+    let playMode = 0; // 0:全順(Endless), 1:シャッフル, 2:1曲(Repeat)
+    const modes = ["全順", "乱数", "1曲"];
+
+    const bgSlots = { 0:[], 1:[], 2:[], 3:[], 4:[], 5:[] };
+    let currentSlot = 0;
+
+    const audio = new Audio();
+    const video = document.getElementById('v-player');
+    const dancers = document.querySelectorAll('.dancer');
+    const bgWrapper = document.getElementById('bg-wrapper');
+    let audioCtx, analyser, dataArray;
+
+    window.onload = () => {
+        // キャラ読み込み (CHR/c1.png〜c5.png)
+        dancers.forEach((d, i) => {
+            d.style.backgroundImage = `url('CHR/c${i+1}.png')`;
+        });
+        // BG0初期化
+        for(let i=1; i<=10; i++) bgSlots[0].push(`img/p${i}.png`);
+        updateBgDisplay();
+        render();
+        document.getElementById('title').textContent = lib[0].name;
+    };
+
+    function toggleMode() {
+        playMode = (playMode + 1) % 3;
+        document.getElementById('mode-btn').textContent = modes[playMode];
+    }
+
+    // 再生終了時の挙動
+    const onTrackEnd = () => {
+        if (playMode === 2) { playIdx(curIdx); } // 1曲
+        else if (playMode === 1) { playIdx(Math.floor(Math.random()*lib.length)); } // 乱数
+        else { playIdx(curIdx + 1 >= lib.length ? 0 : curIdx + 1); } // 全順
+    };
+    audio.onended = onTrackEnd;
+    video.onended = onTrackEnd;
+
+    function enableAudio() {
+        if (!audioCtx) {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            analyser = audioCtx.createAnalyser(); analyser.fftSize = 256;
+            const s1 = audioCtx.createMediaElementSource(audio);
+            const s2 = audioCtx.createMediaElementSource(video);
+            s1.connect(analyser); s2.connect(analyser); analyser.connect(audioCtx.destination);
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+            const eq = document.getElementById('eq-visualizer');
+            for(let i=0; i<32; i++){ const b=document.createElement('div'); b.className='bar'; eq.appendChild(b); }
+            animate();
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playIdx(idx) {
+        if(idx < 0) idx = lib.length - 1;
+        if(idx >= lib.length) idx = 0;
+        enableAudio();
+        curIdx = idx;
+        const t = lib[idx];
+        audio.pause(); video.pause(); video.style.display = 'none';
+        if(t.type === 'v') { video.src = t.url; video.style.display = 'block'; video.play(); }
+        else { audio.src = t.url; audio.play(); }
+        document.getElementById('title').textContent = t.name;
+        document.getElementById('play-btn').textContent = "||";
+        render();
+    }
+
+    function togglePlay() {
+        enableAudio();
+        const p = (lib[curIdx]?.type==='v') ? video : audio;
+        if(p.paused) { p.play(); document.getElementById('play-btn').textContent = "||"; }
+        else { p.pause(); document.getElementById('play-btn').textContent = "〇"; }
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+        analyser.getByteFrequencyData(dataArray);
+        const p = (lib[curIdx]?.type==='v')?video:audio;
+        if(p.duration) document.getElementById('progress-bar').style.width = (p.currentTime/p.duration)*100 + "%";
+        document.querySelectorAll('.bar').forEach((b, i) => { b.style.height = (dataArray[i]/255)*40 + "px"; });
+        dancers.forEach((d, i) => {
+            const v = dataArray[i*12 % 128]/255;
+            d.style.transform = `translateY(-${v*80}px) scale(${1+v*0.3})`;
+            d.style.opacity = (lib[curIdx]?.type==='v') ? "0.4" : "1";
+        });
+    }
+
+    // 以下、背景管理ロジック
+    function changeBgSlot(val) { currentSlot = parseInt(val); updateBgDisplay(); }
+    function registerBgImages(e) {
+        if (currentSlot === 0) return alert("BG0は固定です");
+        bgSlots[currentSlot] = Array.from(e.target.files).map(f => URL.createObjectURL(f));
+        updateBgDisplay();
+    }
+    function updateBgDisplay() {
+        bgWrapper.innerHTML = '';
+        const currentImages = bgSlots[currentSlot];
+        if (currentImages.length === 0) return;
+        [...currentImages, ...currentImages].forEach(src => {
+            const img = document.createElement('img'); img.src = src; img.className = 'bg-img';
+            img.onerror = () => img.remove(); bgWrapper.appendChild(img);
+        });
+    }
+    function handleFiles(e) {
+        const files = Array.from(e.target.files).filter(f => f.type.includes('audio') || f.type.includes('video')).map(f => ({
+            name: f.name, type: f.type.includes('video') ? 'v' : 'a', url: URL.createObjectURL(f)
+        }));
+        lib = [...lib, ...files]; render();
+    }
+    function toggleLayer(id, btn) {
+        const el = document.getElementById(id);
+        const isActive = el.style.display !== 'none';
+        el.style.display = isActive ? 'none' : 'flex';
+        btn.classList.toggle('active-btn');
+    }
+    function changeVolume(v) { audio.volume = v; video.volume = v; }
+    function stopTrack() { const p=(lib[curIdx]?.type==='v')?video:audio; p.pause(); p.currentTime=0; document.getElementById('play-btn').textContent="〇"; }
+    function seek(s) { const p=(lib[curIdx]?.type==='v')?video:audio; p.currentTime+=s; }
+    function seekByBar(e) {
+        const p=(lib[curIdx]?.type==='v')?video:audio;
+        const rect = e.currentTarget.getBoundingClientRect();
+        p.currentTime = p.duration * ((e.clientX - rect.left) / rect.width);
+    }
+    function render() {
+        document.getElementById('list').innerHTML = lib.map((t, i) => `
+            <div onclick="playIdx(${i})" style="padding:10px; border-bottom:1px solid #222; font-size:11px; color:${i===curIdx? 'var(--ps-triangle)':'#888'}">
+                ${t.type==='v'?'🎥':'🎵'} ${t.name}
+            </div>
+        `).join('');
+    }
+</script>
+</body>
+</html>
